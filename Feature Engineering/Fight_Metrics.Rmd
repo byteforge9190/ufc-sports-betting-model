@@ -25,12 +25,12 @@ lag_sum <- function(.x){
 
 lag_mean <- function(.x){
   
-  lag(cummean(.x), default = 0)
+  if_else(is.nan(lag(cummean(.x), default = 0)) == TRUE, 0, lag(cummean(.x), default = 0)) 
   
 }
 
 
-df %>% 
+fighter_table <- df %>% 
   mutate(res = if_else(res == "W", 1, 0)) %>% 
   group_by(fighter, weight_class) %>% 
   arrange(fighter, date) %>% 
@@ -66,7 +66,7 @@ df %>%
   mutate(total_sig_strikes_absorbed =  lag_sum(sig_strikes_received)) %>% 
   
   # Remove and reformatting column features
-  select(-round_finished, -rounds, -time) %>%
+  select(-round_finished, -rounds, -time, -date) %>%
   select(res, everything()) %>% 
   
   # Create average features 
@@ -76,9 +76,32 @@ df %>%
   # Final reformatting 
   ungroup() %>% 
   select(sort(current_vars())) %>% 
-  select(date, fight_pk, fighter, res, everything())
-
-
+  select(fight_pk, fighter, res, everything())
 
 ```
+
+
+
+
+```{r}
+
+# Join fighter table and surrogate opponent table
+fight_table <- inner_join(fighter_table, rename_all(fighter_table, .funs = ~paste0("opp_", .x)), 
+            by = c("fight_pk" = "opp_fight_pk")) %>% 
+  # Remove any fights where fighter is fighting itself
+  filter(fighter != opp_fighter) %>% 
+  # Remove redundant data 
+  select(-weight_class, -opp_weight_class, -opp_res) %>% 
+  # Format the table 
+  select(fight_pk, fighter, opp_fighter, res, everything())
+
+```
+
+```{r}
+# Export tables 
+write_csv(fight_table, "Data/fights.csv")
+write_csv(fighter_table, "Data/fighter_table.csv")
+```
+
+
 
