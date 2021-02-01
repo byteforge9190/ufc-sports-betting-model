@@ -1,9 +1,9 @@
-library(tidyverse)
 library(rvest)
+library(tidyverse)
+library(progress)
+library(here)
 
-
-# Helper Functions --------------------------------------------------------
-
+# Scraping Functions ------------------------------------------------------
 
 scrape_cards <- function(link){
   
@@ -185,151 +185,31 @@ scrape_round_data <- function(link){
   round_data %>% as_tibble()
   
 }
-get_data <- function(scraped_data){
-  
-  cards <- scraped_data %>% select(cards) %>% distinct()
-  
-  UFC <- tibble(UFC_Page = "http://ufcstats.com/statistics/events/completed?page=all") %>% 
-    # Scrape Fight Card links
-    mutate(cards = map(UFC_Page, scrape_cards)) %>% unnest(cards) %>% 
-    # Filter out cards that have been scraped already
-    anti_join(cards) %>% 
-    # Scrape card dates
-    mutate(dates =  map(cards, scrape_dates)) %>% unnest(dates) %>% 
-    # Scrape Fights from every Fight Card
-    mutate(fights = map(cards, scrape_fights)) %>% unnest(fights)
-  
-  if(nrow(UFC) == 0){
-    message("No new cards to scrape")
-    return(NULL)
-  }
-  
-  UFC_Data <- UFC %>% mutate(fight_data = map(fights, safely(scrape_fight_summary_data)))
-  
-  UFC_Data <- UFC_Data %>% 
-    unnest(fight_data) %>% 
-    filter(row_number() %% 2 != 0) %>% 
-    unnest(fight_data) %>% 
-    mutate(round_finished = as.numeric(round_finished)) %>% 
-    bind_rows(Old_UFC_Data) %>% 
-    distinct()
-  
-  UFC_Data <- UFC_Data %>% 
-    # Deselect fields that will not be used in the model
-    select(-UFC_Page, -cards, -fights) %>% 
-    # Convert field name to lower case
-    rename_all(tolower) %>% 
-    # Convert date
-    mutate(date = as.Date(date, format = "%B %d, %Y")) %>% 
-    # Convert fields to categorical variables
-    mutate(fighter_1_fighter = as.factor(fighter_1_fighter),
-           fighter_2_fighter = as.factor(fighter_2_fighter),
-           method = as.factor(method),
-           fighter_1_res = as.factor(fighter_1_res),
-           fighter_2_res = as.factor(fighter_2_res),
-           weight_class = as.factor(weight_class)) %>% 
-    # Adjust percents 
-    mutate(fighter_1_sig_strike_percent = fighter_1_sig_strike_landed / fighter_1_sig_strike_attempts,
-           fighter_1_td_percent = fighter_1_td_landed / fighter_1_td_attempts,
-           fighter_2_sig_strike_percent = fighter_2_sig_strike_landed / fighter_2_sig_strike_attempts,
-           fighter_2_td_percent = fighter_2_td_landed / fighter_2_td_attempts) %>% 
-    # If no attempts than percent will be 0 (may be adjusted to a not attempted variable)
-    mutate_at(vars(contains("percent")), .funs = ~if_else(is.nan(.x) == TRUE, 0, .x)) %>% 
-    # Convert rounds and round_finished
-    mutate(time_format = str_extract(time_format, "\\d")) %>% 
-    rename("rounds" = time_format) %>% 
-    mutate(rounds  = as.factor(rounds),
-           round_finished = as.factor(round_finished)) %>% 
-    # Convert method
-    separate(method, into = c("method"), sep = "-", extra = "drop") %>% 
-    mutate(method = str_trim(method),
-           method = as.factor(method)) %>% 
-    # Convert weight_class
-    mutate(gender = str_extract(weight_class, "Women")) %>% 
-    mutate(gender = if_else(is.na(gender) == TRUE, "Men", gender)) %>% 
-    mutate(weight_class = str_extract(weight_class, "\\w+weight")) %>% 
-    mutate(weight_class = if_else(is.na(weight_class == TRUE), "Catchweight", weight_class)) %>% 
-    unite("weight_class", c(gender, weight_class)) %>% 
-    mutate(weight_class = as.factor(weight_class)) %>% 
-    # Convert referee
-    mutate(referee = if_else(is.na(referee) == TRUE, "Missing", referee)) %>% 
-    mutate(referee = as.factor(referee)) %>% 
-    # Convert rounds
-    mutate(rounds = if_else(is.na(rounds) == TRUE, round_finished, rounds)) %>% 
-    # Create a fight pk for future feature engineering 
-    mutate(row_num = row_number()) %>% 
-    arrange(desc(row_num)) %>% 
-    mutate(fight_pk = row_number()) %>% 
-    arrange(row_num) %>% 
-    select(-row_num) 
-  
-  fighter_1 <- UFC_Data %>% 
-    select(-fighter_2_fighter, -referee, -fighter_2_res) %>% 
-    rename_all(.funs = ~str_replace(.x, "fighter_1_", "")) %>% 
-    # Create defensive metrics 
-    mutate("sig_strikes_avoided" = fighter_2_sig_strike_attempts - fighter_2_sig_strike_landed,
-           "tds_defended" = fighter_2_td_attempts - fighter_2_td_landed,
-           "strikes_avoided" = fighter_2_strike_attempts - fighter_2_strike_landed) %>% 
-    # Create damage metrics 
-    rename("kds_received" = fighter_2_kd,
-           "sig_strikes_received" = fighter_2_sig_strike_landed,
-           "strikes_received" = fighter_2_strike_landed,
-           "tds_received" = fighter_2_td_landed) %>% 
-    mutate(strike_percent = strike_landed / strike_attempts,
-           sig_reg_mixture = sig_strike_attempts / strike_attempts,
-           sig_reg_percent = (sig_strike_landed + strike_landed) / (sig_strike_attempts + strike_attempts)) %>% 
-    # Remove unnecessary columns
-    select(-fighter_2_sig_strike_attempts, 
-           -fighter_2_sig_strike_percent,
-           -fighter_2_strike_attempts,
-           -fighter_2_td_attempts,
-           -fighter_2_td_percent,
-           -fighter_2_sub_attempts,
-           -fighter_2_pass,
-           -fighter_2_rev) %>% 
-    # Sort the columns
-    select(sort(current_vars())) 
-  
-  fighter_2 <- UFC_Data %>% 
-    select(-fighter_1_fighter, -referee, -fighter_1_res) %>% 
-    rename_all(.funs = ~str_replace(.x, "fighter_2_", "")) %>% 
-    # Create defensive metrics 
-    mutate("sig_strikes_avoided" = fighter_1_sig_strike_attempts - fighter_1_sig_strike_landed,
-           "tds_defended" = fighter_1_td_attempts - fighter_1_td_landed,
-           "strikes_avoided" = fighter_1_strike_attempts - fighter_1_strike_landed) %>% 
-    # Create damage metrics 
-    rename("kds_received" = fighter_1_kd,
-           "sig_strikes_received" = fighter_1_sig_strike_landed,
-           "strikes_received" = fighter_1_strike_landed,
-           "tds_received" = fighter_1_td_landed) %>% 
-    mutate(strike_percent = strike_landed / strike_attempts,
-           sig_reg_mixture = sig_strike_attempts / strike_attempts,
-           sig_reg_percent = (sig_strike_landed + strike_landed) / (sig_strike_attempts + strike_attempts)) %>% 
-    # Remove unnecessary columns
-    select(-fighter_1_sig_strike_attempts, 
-           -fighter_1_sig_strike_percent,
-           -fighter_1_strike_attempts,
-           -fighter_1_td_attempts,
-           -fighter_1_td_percent,
-           -fighter_1_sub_attempts,
-           -fighter_1_pass,
-           -fighter_1_rev) %>% 
-    # Sort the columns 
-    select(sort(current_vars()))
-  
-  
-  fight_data <- bind_rows(fighter_1, fighter_2)
-  
-  return(fight_data)
-  
-}
 
-# Data Collection Pipeline -------------------------------------------------
+# Data Scraping -----------------------------------------------------------
 
-Old_UFC_Data <- read_csv("E:/School/R Work/UFC-Sports-Betting-Model/Data/fight_data_raw.csv") 
+scraped_cards <- read_csv(here("Data/fight_data_raw.csv"))
 
-Old_UFC_Data
+UFC <- tibble(UFC_Page = "http://ufcstats.com/statistics/events/completed?page=all") %>% 
+  # Scrape Fight Card links
+  mutate(cards = map(UFC_Page, scrape_cards)) %>% unnest(cards) %>% 
+  # Remove cards that have already been scraped
+  anti_join(scraped_cards %>% select(cards) %>% distinct(), by = "cards") %>% 
+  # Scrape card dates
+  mutate(dates =  map(cards, scrape_dates)) %>% unnest(dates) %>% 
+  # Scrape Fights from every Fight Card
+  mutate(fights = map(cards, scrape_fights)) %>% unnest(fights)
 
+pb <- progress_bar$new(total = nrow(UFC),
+                       format = "  downloading [:bar] ETA: :eta :current/:total")
 
-get_data(Old_UFC_Data)
+UFC_Data <- UFC %>% mutate(fight_data = map(fights, safely(scrape_fight_summary_data)))
 
+UFC_Data %>% 
+  unnest(fight_data) %>% 
+  filter(row_number() %% 2 != 0) %>% 
+  unnest(fight_data) %>% 
+  mutate(round_finished = as.numeric(round_finished)) %>% 
+  distinct() %>% 
+  bind_rows(scraped_cards %>% mutate(time = as.character(time))) %>% 
+  write_csv(here("Data/fight_data_raw.csv"))

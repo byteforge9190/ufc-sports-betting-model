@@ -1,31 +1,9 @@
----
-title: "Data Tidying"
-author: "Andrew Couch"
-date: "8/21/2020"
-output: html_document
----
-
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-knitr::opts_knit$set(root.dir = "E:/School/R Work/UFC-Sports-Betting-Model")
-```
-
-```{r}
 library(tidyverse)
+library(here)
 
-df <- read_csv("E:/School/R Work/UFC-Sports-Betting-Model/Data/fight_data_raw.csv")
+df <- read_csv(here("Data/fight_data_raw.csv"))
 
-```
-
-
-
-```{r}
-df %>% colnames() 
-```
-
-
-Select relevant fields and convert to correct data types.
-```{r}
+# Clean head-to-head data
 df <- df %>% 
   # Deselect fields that will not be used in the model
   select(-UFC_Page, -cards, -fights) %>% 
@@ -33,6 +11,7 @@ df <- df %>%
   rename_all(tolower) %>% 
   # Convert date
   mutate(date = as.Date(date, format = "%B %d, %Y")) %>% 
+  arrange(desc(date)) %>% 
   # Convert fields to categorical variables
   mutate(fighter_1_fighter = as.factor(fighter_1_fighter),
          fighter_2_fighter = as.factor(fighter_2_fighter),
@@ -74,12 +53,6 @@ df <- df %>%
   mutate(fight_pk = row_number()) %>% 
   arrange(row_num) %>% 
   select(-row_num) 
-  
-```
-
-
-# Create a fighter dataset 
-```{r}
 
 # Fighter 1 data 
 fighter_1 <- df %>% 
@@ -109,6 +82,7 @@ fighter_1 <- df %>%
   # Sort the columns
   select(sort(current_vars())) 
 
+# Fighter 2 data
 fighter_2 <- df %>% 
   select(-fighter_1_fighter, -referee, -fighter_1_res) %>% 
   rename_all(.funs = ~str_replace(.x, "fighter_2_", "")) %>% 
@@ -136,25 +110,7 @@ fighter_2 <- df %>%
   # Sort the columns 
   select(sort(current_vars()))
 
-```
-
-
-```{r}
 # Combine fighter 1 and fighter 2 data 
-fight_data <- bind_rows(fighter_1, fighter_2)
+fight_data <- bind_rows(fighter_1, fighter_2) %>% arrange(desc(fight_pk))
 
-write_csv(fight_data, "Data/fight_data.csv")
-```
-
-
-
-
-
-
-
-
-
-
-
-
-
+write_csv(fight_data, here("Data/fight_data.csv"))

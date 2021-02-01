@@ -224,14 +224,7 @@ fight_table <- inner_join(fighter_table, rename_all(fighter_table, .funs = ~past
          opp_submission_metric = log((opp_avg_td_landed * (opp_win_submission + 1)) + 1) + 
            log((opp_avg_tds_defended + 1) / (opp_loss_submission + 2)),
          sub_dif = submission_metric - opp_submission_metric,
-         sub_favor = if_else(submission_metric > opp_submission_metric, "favored", "unfavored")) 
-
-# Randomly sample each fight (randomly chooses who is the fighter and who is the opponent)
-fight_table <- fight_table %>% 
-  group_by(fight_pk) %>% 
-  sample_n(size = 1) %>% 
-  ungroup() %>% 
-  arrange(desc(fight_pk))
+         sub_favor = if_else(submission_metric > opp_submission_metric, "favored", "unfavored"))
 ```
 
 ```{r}
