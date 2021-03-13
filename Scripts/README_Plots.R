@@ -1,15 +1,3 @@
----
-title: "README"
-author: "Andrew Couch"
-date: "3/3/2021"
-output: html_document
----
-
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-```
-
-```{r}
 library(tidyverse)
 library(kableExtra)
 library(ggtext)
@@ -17,12 +5,10 @@ library(here)
 
 df <- read_csv(here("Data/future_card_predictions.csv"))
 fights <- read_csv(here("Data/fight_data.csv"))
-
 elo <- read_csv(here("Data/fighter_table.csv"))
-```
 
 
-```{r}
+# Plotting functions ------------------------------------------------------
 get_fight_prob_plot <- function(card, filename){
   p <- df %>% 
     filter(card == !!card) %>% 
@@ -141,9 +127,9 @@ get_betting_table <- function(card, filename){
     column_spec(3:5, bold = T, width = "10em") %>% 
     save_kable(file = filename)
 }
-```
 
-```{r}
+
+# Create Plots ------------------------------------------------------------
 df %>% 
   select(card) %>% 
   distinct() %>% 
@@ -175,4 +161,3 @@ df %>%
          filename = paste0("Plots/gamble_table", index, ".png"),
          filename = here(filename),
          plot = map2(card, filename, get_betting_table))
-```
