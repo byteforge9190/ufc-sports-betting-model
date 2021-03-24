@@ -6,7 +6,7 @@ library(tidyverse)
 library(tidymodels)
 library(ggridges)
 source("modules.R")
-
+load("Final_Model.RDS")
 fighter_df <- read_csv("fighter_table.csv")
 fighter_hist <- read_csv("fight_data.csv")
 future_cards <- read_csv("future_card_predictions.csv")
